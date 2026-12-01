@@ -1,3 +1,13 @@
+---
+title: Tasador Zona Sur
+emoji: 🏠
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 8080
+pinned: false
+---
+
 # Tasador online · Zona Sur del GBA
 
 App web que estima el **precio de publicación** (USD) de una vivienda en Almirante Brown, Esteban Echeverría, Florencio Varela, Lomas de Zamora, Presidente Perón y Quilmes. Usa el modelo final del seminario (LightGBM + Optuna, 40 variables).
@@ -6,7 +16,7 @@ App web que estima el **precio de publicación** (USD) de una vivienda en Almira
 - Clic o arrastre en el mapa → calle y altura con Nominatim (búsqueda inversa).
 - La localidad sale del polígono que contiene el punto.
 - Variables de entorno calculadas en el momento (colectivos, tren, escuelas, salud, comisarías, rutas, barrios populares).
-- Menú con pestañas en el encabezado: Ubicación (dirección y mapa), Datos de la vivienda, Precio y SHAP (precio con rango orientativo, entorno y aporte de cada variable para esa casa) y El modelo. Una franja muestra siempre el último precio estimado.
+- Resultado en pestañas: precio con rango orientativo (± MAE de la validación espacial), aporte de cada variable (SHAP), entorno y datos del modelo.
 - Interfaz responsiva con Bootstrap (`dash-bootstrap-components`): se usa igual en computadora y en celular. La hoja de estilos de Bootstrap va incluida en `assets/`, así que no depende de internet.
 
 Seminario final · Licenciatura en Ciencia de Datos · UNAB.
@@ -54,15 +64,6 @@ git push -u origin main
 5. **Create Resources**. El primer build tarda unos minutos. Al terminar te da una URL `https://<nombre>.ondigitalocean.app`.
 
 Si algo falla, la pestaña **Runtime Logs** muestra el error.
-
-## Clave del mapa (opcional)
-
-Los mapas base de CARTO y OpenStreetMap no piden clave. Para sumar el mapa de calles de MapTiler, definí la variable de entorno `MAP_API_KEY` con tu clave:
-
-- En tu computadora: `MAP_API_KEY=tu_clave python app.py` (en Windows: `set MAP_API_KEY=tu_clave` antes de correrla).
-- En DigitalOcean: en la app, **Settings → App-Level Environment Variables → Edit**, agregá `MAP_API_KEY` y marcá **Encrypt**.
-
-La clave nunca va en el código ni en GitHub.
 
 ## Actualizar el modelo
 
