@@ -57,7 +57,7 @@ Si algo falla, la pestaña **Runtime Logs** muestra el error.
 
 ## Clave del mapa (opcional)
 
-Los mapas base de CARTO y OpenStreetMap no piden clave. Para sumar el mapa de calles de MapTiler, definí la variable de entorno `MAP_API_KEY` con tu clave:
+Con la clave de tu cuenta de CARTO se suma la capa "Calles (CARTO)"; sin clave quedan los mapas públicos de CARTO y OpenStreetMap. Definí la variable de entorno `MAP_API_KEY` con tu clave:
 
 - En tu computadora: `MAP_API_KEY=tu_clave python app.py` (en Windows: `set MAP_API_KEY=tu_clave` antes de correrla).
 - En DigitalOcean: en la app, **Settings → App-Level Environment Variables → Edit**, agregá `MAP_API_KEY` y marcá **Encrypt**.

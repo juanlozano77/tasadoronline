@@ -247,13 +247,14 @@ AL_SOLTAR = assign("""function(e, ctx){
 PUNTO_INICIAL = (-34.7990, -58.3920)     # centro de Adrogué
 
 # ---------- Mapa base ----------
-# CARTO y OpenStreetMap no piden clave. Si se define la variable de entorno MAP_API_KEY (clave de MapTiler),
-# se usa además el mapa de calles de MapTiler. En la nube la clave va como variable de entorno, nunca en el código.
+# Clave de la cuenta de CARTO: se lee de la variable de entorno MAP_API_KEY (en DigitalOcean, como variable cifrada).
+# Si no hay clave, igual quedan los mapas base públicos de CARTO y OpenStreetMap.
 MAP_API_KEY = os.environ.get("MAP_API_KEY", "")
 CAPAS_BASE = []
 if MAP_API_KEY:
-    CAPAS_BASE.append(("Calles (MapTiler)", f"https://api.maptiler.com/maps/streets-v2/{{z}}/{{x}}/{{y}}.png?key={MAP_API_KEY}",
-                       '© <a href="https://www.maptiler.com/copyright/">MapTiler</a> © OpenStreetMap'))
+    CAPAS_BASE.append(("Calles (CARTO)",
+                       "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=" + MAP_API_KEY,
+                       "© OpenStreetMap · © CARTO"))
 CAPAS_BASE += [
     ("Claro (CARTO)", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", "© OpenStreetMap · © CARTO"),
     ("OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap"),
@@ -315,7 +316,27 @@ h1,h2,h3,h4,.precio{font-family:'Montserrat',Arial,sans-serif}
 .pie{font-size:.78rem;color:#5A6478}
 """
 
-app = Dash(__name__, assets_folder=ASSETS if "ASSETS" in globals() else "assets", external_stylesheets=[
+# Leaflet mide su caja una sola vez. Si la caja cambia de tamaño (CSS que llega tarde, cambio de pestaña,
+# diseño responsivo), el mapa queda dibujado en un pedazo y el resto gris. Este script lo vigila y le avisa.
+CARPETA_ASSETS = ASSETS if "ASSETS" in globals() else "assets"
+os.makedirs(CARPETA_ASSETS, exist_ok=True)
+with open(os.path.join(CARPETA_ASSETS, "mapa_resize.js"), "w", encoding="utf-8") as f:
+    f.write("""(function () {
+  function avisar() { window.dispatchEvent(new Event('resize')); }
+  function vigilar() {
+    document.querySelectorAll('.leaflet-container').forEach(function (el) {
+      if (el._vigilado) return;
+      el._vigilado = true;
+      var espera;
+      new ResizeObserver(function () { clearTimeout(espera); espera = setTimeout(avisar, 100); }).observe(el);
+      avisar();
+    });
+  }
+  setInterval(vigilar, 800);
+})();
+""")
+
+app = Dash(__name__, assets_folder=CARPETA_ASSETS, external_stylesheets=[
     "https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Lato:wght@400;700&display=swap",
     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"],
     meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
