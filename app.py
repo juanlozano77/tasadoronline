@@ -252,8 +252,9 @@ PUNTO_INICIAL = (-34.7990, -58.3920)     # centro de Adrogué
 MAP_API_KEY = os.environ.get("MAP_API_KEY", "")
 CAPAS_BASE = []
 if MAP_API_KEY:
-    CAPAS_BASE.append(("Calles (MapTiler)", f"https://api.maptiler.com/maps/streets-v2/{{z}}/{{x}}/{{y}}.png?key={MAP_API_KEY}",
-                       '© <a href="https://www.maptiler.com/copyright/">MapTiler</a> © OpenStreetMap'))
+    CAPAS_BASE.append(("Calles (CARTO)",
+                       "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=" + MAP_API_KEY,
+                       "© OpenStreetMap · © CARTO"))
 CAPAS_BASE += [
     ("Claro (CARTO)", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", "© OpenStreetMap · © CARTO"),
     ("OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap"),
