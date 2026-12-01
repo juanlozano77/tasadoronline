@@ -448,12 +448,7 @@ pag_modelo = dbc.Row(dbc.Col(dbc.Card(dbc.CardBody([
              dbc.Col(mini(f"{usd(PMIN)} – {usd(PMAX)}", "alcance del modelo"), xs=6, md=3)], className="g-2 mb-3"),
     html.P(["Un ", html.B("LightGBM"), " ajustado con Optuna y 40 variables: características del aviso, comodidades extraídas del "
             "texto y el entorno calculado con datos abiertos (colectivos, tren, escuelas, salud, comisarías, rutas y barrios populares)."]),
-    html.P([html.B("SHAP"), " parte del precio promedio del modelo y reparte la diferencia entre las variables, como el aporte de "
-            "cada jugador a un equipo."]),
-    html.P(["El rango orientativo es ± el error medio de la validación espacial (", html.B(usd(M_ESP["MAE"])),
-            "), la medida honesta del error en una zona sin vecinos conocidos."]),
-    html.P("Estima el precio de publicación (lo que pide el vendedor), no el de venta. Seminario final · Licenciatura en Ciencia de Datos · UNAB.",
-           className="mb-0 ayuda"),
+    
 ])), xs=12, lg=10, xl=8), justify="center")
 
 app.layout = html.Div([
