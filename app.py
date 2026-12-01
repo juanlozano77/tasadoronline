@@ -132,12 +132,14 @@ def calles_del_partido(partido):
         return []
 
 
-def _en_area(lat, lon):
-    return ubicar_localidad(lat, lon)[0] is not None
+def _en_partido(lat, lon, partido):
+    """True solo si el punto cae dentro del partido elegido (no alcanza con que esté en el área de estudio)."""
+    return ubicar_localidad(lat, lon)[1] == partido
 
 
 def geocodificar(calle, altura, partido, localidad):
-    """Primero Georef (interpola la altura sobre las calles oficiales); si no, Nominatim (OpenStreetMap)."""
+    """Primero Georef (interpola la altura sobre las calles oficiales); si no, Nominatim (OpenStreetMap).
+    Solo se acepta un resultado que caiga dentro del partido elegido."""
     texto = f"{calle} {int(altura)}" if altura else calle
     try:
         r = requests.get(f"{GEOREF}/direcciones", params={"direccion": texto, "departamento": partido,
@@ -147,7 +149,7 @@ def geocodificar(calle, altura, partido, localidad):
         dirs = r.json().get("direcciones", [])
         if dirs and (dirs[0].get("ubicacion") or {}).get("lat") is not None:
             u = dirs[0]["ubicacion"]
-            if _en_area(u["lat"], u["lon"]):
+            if _en_partido(u["lat"], u["lon"], partido):
                 return u["lat"], u["lon"], f"Georef · {dirs[0].get('nomenclatura', texto)}"
     except Exception as e:
         print(f"Georef falló: {e}")
@@ -161,7 +163,7 @@ def geocodificar(calle, altura, partido, localidad):
             r.raise_for_status()
             for res in r.json():
                 lat, lon = float(res["lat"]), float(res["lon"])
-                if _en_area(lat, lon):
+                if _en_partido(lat, lon, partido):      # una calle homónima de otro partido no sirve
                     return lat, lon, f"OpenStreetMap · {res.get('display_name', texto)[:90]}"
         except Exception as e:
             print(f"Nominatim falló: {e}")
@@ -256,7 +258,7 @@ if MAP_API_KEY:
                        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=" + MAP_API_KEY,
                        "© OpenStreetMap · © CARTO"))
 CAPAS_BASE += [
-    ("Claro (CARTO)", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", "© OpenStreetMap · © CARTO"),
+  
     ("OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap"),
 ]
 def mapa_base():
@@ -448,7 +450,9 @@ pag_modelo = dbc.Row(dbc.Col(dbc.Card(dbc.CardBody([
              dbc.Col(mini(f"{usd(PMIN)} – {usd(PMAX)}", "alcance del modelo"), xs=6, md=3)], className="g-2 mb-3"),
     html.P(["Un ", html.B("LightGBM"), " ajustado con Optuna y 40 variables: características del aviso, comodidades extraídas del "
             "texto y el entorno calculado con datos abiertos (colectivos, tren, escuelas, salud, comisarías, rutas y barrios populares)."]),
-    
+   
+    html.P("Estima el precio de publicación (lo que pide el vendedor), no el de venta. Seminario final · Licenciatura en Ciencia de Datos · UNAB.",
+           className="mb-0 ayuda"),
 ])), xs=12, lg=10, xl=8), justify="center")
 
 app.layout = html.Div([
@@ -497,11 +501,11 @@ def al_cambiar_partido(partido, loc_actual):
     return locs, valor, calles_del_partido(partido)
 
 
-# Los valores típicos se cargan solo a pedido: cambiar el tipo ya no pisa lo que se escribió
+# Al cambiar el tipo se cargan las medianas de ese tipo; el botón las vuelve a poner si se modificaron
 @app.callback(Output("in-sc", "value"), Output("in-st", "value"), Output("in-amb", "value"),
               Output("in-dorm", "value"), Output("in-banos", "value"), Output("in-toil", "value"),
               Output("in-coch", "value"), Output("in-ant", "value"),
-              Input("btn-tipicos", "n_clicks"), State("in-tipo", "value"), prevent_initial_call=True)
+              Input("btn-tipicos", "n_clicks"), Input("in-tipo", "value"), prevent_initial_call=True)
 def valores_tipicos(_, tipo):
     t = META["tipicos_por_tipo"][tipo]
     return (t["superficie_cubierta_m2"], t["superficie_total_m2"], t["ambientes"], t["dormitorios"],
@@ -524,7 +528,7 @@ def mover_punto(_, click, pos_marcador, calle, calle_libre, altura, partido, loc
             return (*sin_cambios[:3], html.Span("Elegí o escribí una calle.", style={"color": ROJO}), *sin_cambios[4:])
         res = geocodificar(calle, altura, partido, localidad)
         if res is None:
-            return (*sin_cambios[:3], html.Span("No encontré esa dirección dentro del área. Probá con otra altura "
+            return (*sin_cambios[:3], html.Span(f"No encontré esa dirección en {partido}. Revisá la calle y la altura, "
                                                 "o marcá el punto en el mapa.", style={"color": ROJO}), *sin_cambios[4:])
         lat, lon, fuente = res
         loc, par = ubicar_localidad(lat, lon)
