@@ -246,10 +246,39 @@ AL_SOLTAR = assign("""function(e, ctx){
 
 PUNTO_INICIAL = (-34.7990, -58.3920)     # centro de Adrogué
 
+# ---------- Mapa base ----------
+# CARTO y OpenStreetMap no piden clave. Si se define la variable de entorno MAP_API_KEY (clave de MapTiler),
+# se usa además el mapa de calles de MapTiler. En la nube la clave va como variable de entorno, nunca en el código.
+MAP_API_KEY = os.environ.get("MAP_API_KEY", "")
+CAPAS_BASE = []
+if MAP_API_KEY:
+    CAPAS_BASE.append(("Calles (MapTiler)", f"https://api.maptiler.com/maps/streets-v2/{{z}}/{{x}}/{{y}}.png?key={MAP_API_KEY}",
+                       '© <a href="https://www.maptiler.com/copyright/">MapTiler</a> © OpenStreetMap'))
+CAPAS_BASE += [
+    ("Claro (CARTO)", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", "© OpenStreetMap · © CARTO"),
+    ("OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap"),
+]
+def mapa_base():
+    return dl.LayersControl([dl.BaseLayer(dl.TileLayer(url=u, attribution=a, maxZoom=19), name=n, checked=(i == 0))
+                             for i, (n, u, a) in enumerate(CAPAS_BASE)], position="topright")
+
 # Estilos propios encima de Bootstrap (la grilla y los cortes responsivos los pone Bootstrap)
 CSS = """
 body{background:#F4F7F9;font-family:'Lato',Arial,sans-serif;color:#26323A}
 h1,h2,h3,h4,.precio{font-family:'Montserrat',Arial,sans-serif}
+.navbar-tasador{background:#084D7C!important}
+.navbar-tasador .navbar-brand{font-family:'Montserrat',Arial,sans-serif;font-weight:700;color:#fff}
+.navbar-tasador .navbar-brand small{display:block;font-family:'Lato',Arial,sans-serif;font-weight:400;font-size:.72rem;color:#9FD3CC;letter-spacing:.08em;text-transform:uppercase}
+.navbar-tasador .nav-link{color:#D6E4EE;font-weight:700;border-radius:999px;padding:.45rem 1rem!important;margin:.15rem .2rem;cursor:pointer}
+.navbar-tasador .nav-link.active{background:#fff;color:#084D7C}
+.navbar-tasador .nav-link:hover{color:#fff;background:rgba(255,255,255,.12)}
+.navbar-tasador .nav-link.active:hover{color:#084D7C;background:#fff}
+.nro{display:inline-flex;align-items:center;justify-content:center;width:1.35rem;height:1.35rem;border-radius:50%;background:rgba(255,255,255,.18);font-size:.75rem;margin-right:.4rem}
+.nav-link.active .nro{background:#084D7C;color:#fff}
+.franja{background:#17375E;color:#fff;padding:.6rem 0;position:sticky;top:0;z-index:1020}
+.franja b{font-family:'Montserrat',Arial,sans-serif;font-size:1.15rem}
+.franja .sub{color:#9FD3CC;font-size:.85rem}
+.pagina{padding-top:1.5rem;padding-bottom:1rem}
 .hero{background:#084D7C;color:#fff;padding:2rem 0 4rem}
 .hero h1{font-weight:700;font-size:clamp(1.6rem,4vw,2.6rem)}
 .hero p{color:#D6E4EE;max-width:780px}
@@ -269,8 +298,8 @@ h1,h2,h3,h4,.precio{font-family:'Montserrat',Arial,sans-serif}
 .btn-check:checked+.btn-outline-secondary{background:#E3F1EF;border-color:#2A8C82;color:#1D6660;font-weight:700}
 .chips .form-check{padding-left:0;margin:0 .4rem .45rem 0}
 #in-tipo .form-check{padding-left:0;margin:0 .4rem .4rem 0}
-.mapa{height:440px}
-@media(max-width:991px){.mapa{height:320px}.contenido{margin-top:-2rem}}
+.mapa{height:520px}
+@media(max-width:991px){.mapa{height:340px}}
 .badge-loc{position:absolute;top:.8rem;left:3.4rem;z-index:1000;background:#17375E;color:#fff;border-radius:999px;padding:.4rem .9rem;font-size:.85rem;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 .badge-loc.fuera{background:#9B2C2C}
 .precio{font-size:clamp(2rem,6vw,3.1rem);font-weight:700;color:#17375E;line-height:1.1}
@@ -305,97 +334,142 @@ def tarjeta(paso, titulo, *hijos):
                     className="mb-3")
 
 tip = META["tipicos_por_tipo"]["Casas"]
+PAGINAS = [("ubicacion", "1", "Ubicación"), ("vivienda", "2", "Datos de la vivienda"), ("resultado", "3", "Precio y SHAP"), ("modelo", "i", "El modelo")]
+
+def mini(valor, texto):
+    return html.Div([html.B(valor), texto], className="mini")
+
+navbar = dbc.Navbar(dbc.Container([
+    dbc.NavbarBrand(["Tasador · Zona Sur GBA", html.Small("Seminario final · UNAB")], className="me-4"),
+    dbc.NavbarToggler(id="menu-toggle", className="border-0"),
+    dbc.Collapse(dbc.Nav([dbc.NavItem(dbc.NavLink([html.Span(n, className="nro"), t], id=f"nav-{k}", active=(k == "ubicacion"), n_clicks=0))
+                          for k, n, t in PAGINAS], navbar=True, className="ms-auto"), id="menu", navbar=True, is_open=False),
+], fluid="xl"), dark=True, className="navbar-tasador py-2", expand="lg")
+
+franja = html.Div(dbc.Container(dbc.Row([
+    dbc.Col([html.Span("Precio estimado  ", className="sub"), html.B(id="franja-precio", children="—")], xs="auto"),
+    dbc.Col(html.Span(id="franja-rango", className="sub"), xs="auto"),
+    dbc.Col(html.Span(id="franja-loc", className="sub"), md=True, className="text-md-end d-none d-md-block"),
+], className="g-1 align-items-center"), fluid="xl"), className="franja")
+
+pag_ubicacion = dbc.Row([
+    dbc.Col([
+        tarjeta("1", "¿Dónde está la vivienda?",
+            dbc.Row([
+                campo("Partido", dcc.Dropdown(id="in-partido", options=PARTIDOS, value="Almirante Brown", clearable=False), xs=12, sm=6, lg=12),
+                campo("Localidad", dcc.Dropdown(id="in-localidad", clearable=False), xs=12, sm=6, lg=12),
+                campo("Calle", dcc.Dropdown(id="in-calle", placeholder="Buscá la calle…", searchable=True), xs=8),
+                campo("Altura", numero("in-altura", None, 1), xs=4),
+                campo("¿No aparece en la lista? Escribila", dbc.Input(id="in-calle-libre", type="text", placeholder="Ej.: Esteban Adrogué"), xs=12),
+            ], className="g-2"),
+            dbc.Button("Ubicar en el mapa", id="btn-ubicar", color="primary", className="mt-3 w-100"),
+            html.Div(id="msg-ubicar", className="small mt-2"),
+            html.P("También podés hacer clic en el mapa o arrastrar el marcador. La localidad sale del punto.", className="ayuda mt-2 mb-0"),
+        ),
+        dbc.Button("Siguiente: datos de la vivienda →", id="ir-vivienda", color="link", className="px-0 mb-3"),
+    ], xs=12, lg=4, className="order-2 order-lg-1"),
+    dbc.Col(dbc.Card([
+        html.Div(id="badge-loc", className="badge-loc"),
+        dl.Map(id="mapa", center=list(PUNTO_INICIAL), zoom=13, className="mapa", children=[
+            mapa_base(),
+            dl.GeoJSON(data=LOC_GEOJSON, interactive=False,
+                       style={"color": NAVY, "weight": 1, "opacity": 0.5, "fillColor": NAVY, "fillOpacity": 0.03}),
+            dl.Marker(id="marcador", position=list(PUNTO_INICIAL), draggable=True, eventHandlers={"dragend": AL_SOLTAR}),
+        ]),
+    ], className="mb-3 position-relative overflow-hidden"), xs=12, lg=8, className="order-1 order-lg-2"),
+], className="g-4")
+
+pag_vivienda = dbc.Row([
+    dbc.Col(tarjeta("2", "La vivienda",
+        dbc.RadioItems(id="in-tipo", options=TIPOS, value="Casas", inline=True, className="mb-2",
+                       inputClassName="btn-check", labelClassName="btn btn-outline-primary btn-sm rounded-pill px-3",
+                       labelCheckedClassName="active"),
+        dbc.Row([
+            campo("Sup. cubierta (m²)", numero("in-sc", tip["superficie_cubierta_m2"], 10), xs=6, md=3),
+            campo("Sup. total (m²)", numero("in-st", tip["superficie_total_m2"], 10), xs=6, md=3),
+            campo("Ambientes", numero("in-amb", tip["ambientes"], 1), xs=6, md=3),
+            campo("Dormitorios", numero("in-dorm", tip["dormitorios"]), xs=6, md=3),
+            campo("Baños", numero("in-banos", tip["banos"], 1), xs=6, md=3),
+            campo("Toilettes", numero("in-toil", tip["toilettes"]), xs=6, md=3),
+            campo("Cocheras", numero("in-coch", tip["cocheras"]), xs=6, md=3),
+            campo("Antigüedad (años)", numero("in-ant", tip["antiguedad_anios"]), xs=6, md=3),
+        ], className="g-2"),
+        dbc.Checklist(id="in-ant-ni", options=[{"label": "Antigüedad no informada", "value": "ni"}], value=[], switch=True, className="mt-2"),
+        dbc.Row([campo("Orientación", dcc.Dropdown(id="in-orient", options=ORIENT, value="No informado", clearable=False), xs=12, sm=7),
+                 dbc.Col(dbc.Button("Valores típicos del tipo", id="btn-tipicos", color="link", size="sm", className="px-0"),
+                         xs=12, sm=5, className="d-flex align-items-end")], className="g-2 mt-1"),
+    ), xs=12, lg=7),
+    dbc.Col([
+        tarjeta("3", "Comodidades del aviso",
+            dbc.Checklist(id="in-amen", options=[{"label": l, "value": a} for a, l in AMENITIES], value=[], inline=True,
+                          className="chips", inputClassName="btn-check",
+                          labelClassName="btn btn-outline-secondary btn-sm rounded-pill", labelCheckedClassName="active"),
+        ),
+        dbc.Button("Tasar vivienda", id="btn-tasar", color="primary", size="lg", className="w-100 mb-3"),
+        html.P("Al tasar, se abre la pestaña Precio y SHAP.", className="ayuda text-center"),
+    ], xs=12, lg=5),
+], className="g-4")
+
+pag_resultado = dbc.Row([
+    dbc.Col([dbc.Card(dbc.CardBody(dcc.Loading(html.Div(id="tab-precio"), type="dot", color=AZUL)), className="mb-3"),
+             dbc.Card(dbc.CardBody([html.H3("El entorno", className="card-title mb-3"), html.Div(id="tab-entorno")]), className="mb-3")],
+            xs=12, lg=5),
+    dbc.Col(dbc.Card(dbc.CardBody([html.H3("¿Qué suma y qué resta? (SHAP de esta casa)", className="card-title mb-2"),
+                                   dcc.Loading(html.Div(id="tab-shap"), type="dot", color=AZUL)]), className="mb-3"),
+            xs=12, lg=7),
+], className="g-4")
+
+pag_modelo = dbc.Row(dbc.Col(dbc.Card(dbc.CardBody([
+    html.H3("Sobre el modelo", className="card-title mb-3"),
+    dbc.Row([dbc.Col(mini(usd(M_TEST["MAE"]), "error medio (MAE)"), xs=6, md=3),
+             dbc.Col(mini(num_es(M_TEST["R2"], 2), "R² en prueba"), xs=6, md=3),
+             dbc.Col(mini(num_es(M_ESP["R2"], 2), "R² en zonas nuevas"), xs=6, md=3),
+             dbc.Col(mini(f"{usd(PMIN)} – {usd(PMAX)}", "alcance del modelo"), xs=6, md=3)], className="g-2 mb-3"),
+    html.P(["Un ", html.B("LightGBM"), " ajustado con Optuna y 40 variables: características del aviso, comodidades extraídas del "
+            "texto y el entorno calculado con datos abiertos (colectivos, tren, escuelas, salud, comisarías, rutas y barrios populares)."]),
+    html.P([html.B("SHAP"), " parte del precio promedio del modelo y reparte la diferencia entre las variables, como el aporte de "
+            "cada jugador a un equipo."]),
+    html.P(["El rango orientativo es ± el error medio de la validación espacial (", html.B(usd(M_ESP["MAE"])),
+            "), la medida honesta del error en una zona sin vecinos conocidos."]),
+    html.P("Estima el precio de publicación (lo que pide el vendedor), no el de venta. Seminario final · Licenciatura en Ciencia de Datos · UNAB.",
+           className="mb-0 ayuda"),
+])), xs=12, lg=10, xl=8), justify="center")
+
 app.layout = html.Div([
     dcc.Store(id="punto", data={"lat": PUNTO_INICIAL[0], "lon": PUNTO_INICIAL[1]}),
-    html.Div(dbc.Container([
-        html.P("Tasador online · Zona Sur del GBA", className="eyebrow mb-2"),
-        html.H1("¿Cuánto se pide por una vivienda?", className="mb-2"),
-        html.P("Estimación del precio de publicación con un modelo LightGBM entrenado con avisos de ZonaProp en Almirante Brown, "
-               "Esteban Echeverría, Florencio Varela, Lomas de Zamora, Presidente Perón y Quilmes.", className="mb-2"),
-        html.Div([
-            html.Span(["Error medio ", html.B(usd(M_TEST["MAE"]))], className="kpi"),
-            html.Span(["R² ", html.B(num_es(M_TEST["R2"], 2))], className="kpi"),
-            html.Span(["En zonas nuevas, R² ", html.B(num_es(M_ESP["R2"], 2))], className="kpi"),
-            html.Span(["Alcance ", html.B(f"{usd(PMIN)} – {usd(PMAX)}")], className="kpi"),
-        ]),
-    ], fluid="xl"), className="hero"),
-
-    dbc.Container(dbc.Row([
-        # ---------------- formulario (arriba en celular, a la izquierda en pantallas grandes) ----------------
-        dbc.Col([
-            tarjeta("1", "Ubicación",
-                dbc.Row([
-                    campo("Partido", dcc.Dropdown(id="in-partido", options=PARTIDOS, value="Almirante Brown", clearable=False), xs=12, sm=6),
-                    campo("Localidad", dcc.Dropdown(id="in-localidad", clearable=False), xs=12, sm=6),
-                    campo("Calle", dcc.Dropdown(id="in-calle", placeholder="Buscá la calle…", searchable=True), xs=8),
-                    campo("Altura", numero("in-altura", None, 1), xs=4),
-                    campo("¿No aparece en la lista? Escribila", dbc.Input(id="in-calle-libre", type="text", placeholder="Ej.: Esteban Adrogué"), xs=12),
-                ], className="g-2"),
-                dbc.Button("Ubicar en el mapa", id="btn-ubicar", color="primary", className="mt-3"),
-                html.Div(id="msg-ubicar", className="small mt-2"),
-                html.P("También podés hacer clic en el mapa o arrastrar el marcador.", className="ayuda mt-2 mb-0"),
-            ),
-            tarjeta("2", "La vivienda",
-                dbc.RadioItems(id="in-tipo", options=TIPOS, value="Casas", inline=True, className="mb-2",
-                               inputClassName="btn-check", labelClassName="btn btn-outline-primary btn-sm rounded-pill px-3",
-                               labelCheckedClassName="active"),
-                dbc.Row([
-                    campo("Sup. cubierta (m²)", numero("in-sc", tip["superficie_cubierta_m2"], 10), xs=6, md=3, lg=6, xxl=3),
-                    campo("Sup. total (m²)", numero("in-st", tip["superficie_total_m2"], 10), xs=6, md=3, lg=6, xxl=3),
-                    campo("Ambientes", numero("in-amb", tip["ambientes"], 1), xs=6, md=3, lg=6, xxl=3),
-                    campo("Dormitorios", numero("in-dorm", tip["dormitorios"]), xs=6, md=3, lg=6, xxl=3),
-                    campo("Baños", numero("in-banos", tip["banos"], 1), xs=6, md=3, lg=6, xxl=3),
-                    campo("Toilettes", numero("in-toil", tip["toilettes"]), xs=6, md=3, lg=6, xxl=3),
-                    campo("Cocheras", numero("in-coch", tip["cocheras"]), xs=6, md=3, lg=6, xxl=3),
-                    campo("Antigüedad (años)", numero("in-ant", tip["antiguedad_anios"]), xs=6, md=3, lg=6, xxl=3),
-                ], className="g-2"),
-                dbc.Checklist(id="in-ant-ni", options=[{"label": "Antigüedad no informada", "value": "ni"}], value=[],
-                              switch=True, className="mt-2"),
-                dbc.Row([campo("Orientación", dcc.Dropdown(id="in-orient", options=ORIENT, value="No informado", clearable=False), xs=12, sm=7),
-                         dbc.Col(dbc.Button("Valores típicos del tipo", id="btn-tipicos", color="link", size="sm", className="px-0"),
-                                 xs=12, sm=5, className="d-flex align-items-end")], className="g-2 mt-1"),
-            ),
-            tarjeta("3", "Comodidades del aviso",
-                dbc.Checklist(id="in-amen", options=[{"label": l, "value": a} for a, l in AMENITIES], value=[], inline=True,
-                              className="chips", inputClassName="btn-check",
-                              labelClassName="btn btn-outline-secondary btn-sm rounded-pill", labelCheckedClassName="active"),
-            ),
-            dbc.Button("Tasar vivienda", id="btn-tasar", color="primary", size="lg", className="w-100 mb-4"),
-        ], xs=12, lg=5),
-
-        # ---------------- mapa y resultado ----------------
-        dbc.Col([
-            dbc.Card([
-                html.Div(id="badge-loc", className="badge-loc"),
-                dl.Map(id="mapa", center=list(PUNTO_INICIAL), zoom=13, className="mapa", style={"borderRadius": "1rem"}, children=[
-                    dl.TileLayer(url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-                                 attribution="© OpenStreetMap · © CARTO"),
-                    dl.GeoJSON(data=LOC_GEOJSON, interactive=False,
-                               style={"color": NAVY, "weight": 1, "opacity": 0.5, "fillColor": NAVY, "fillOpacity": 0.03}),
-                    dl.Marker(id="marcador", position=list(PUNTO_INICIAL), draggable=True, eventHandlers={"dragend": AL_SOLTAR}),
-                ]),
-            ], className="mb-3 position-relative overflow-hidden"),
-            dbc.Card(dbc.CardBody(dcc.Loading(dbc.Tabs([
-                dbc.Tab(html.Div(id="tab-precio", className="pt-3"), label="Precio", tab_id="precio"),
-                dbc.Tab(html.Div(id="tab-shap", className="pt-3"), label="¿Qué suma y qué resta?", tab_id="shap"),
-                dbc.Tab(html.Div(id="tab-entorno", className="pt-3"), label="Entorno", tab_id="entorno"),
-                dbc.Tab(html.Div([
-                    html.P(["El modelo es un ", html.B("LightGBM"), " ajustado con Optuna y 40 variables: características del aviso, "
-                            "comodidades extraídas del texto y el entorno calculado con datos abiertos."], className="mt-1"),
-                    html.P([html.B("¿Qué suma y qué resta?"), " usa valores SHAP: parte del precio promedio del modelo y reparte la diferencia "
-                            "entre las variables, como el aporte de cada jugador a un equipo."]),
-                    html.P(["El rango orientativo es ± el error medio de la validación espacial (",
-                            html.B(usd(M_ESP["MAE"])), "), la medida honesta del error en una zona sin vecinos conocidos."]),
-                    html.P("Estima el precio de publicación (lo que pide el vendedor), no el de venta.", className="mb-0"),
-                ], className="pt-3 ayuda"), label="Sobre el modelo", tab_id="modelo"),
-            ], id="pestanas", active_tab="precio"), type="dot", color=AZUL)), className="mb-4"),
-        ], xs=12, lg=7),
-    ], className="g-4"), fluid="xl", className="contenido"),
-
-    dbc.Container(html.P("Seminario final · Licenciatura en Ciencia de Datos · UNAB. Variables de entorno calculadas en el momento "
-                         "con datos abiertos (colectivos, tren, escuelas, salud, comisarías, rutas y barrios populares).",
-                         className="pie pb-4"), fluid="xl"),
+    dcc.Store(id="pagina", data="ubicacion"), dcc.Store(id="resize"),
+    navbar, franja,
+    dbc.Container([
+        html.Div(pag_ubicacion, id="pag-ubicacion", className="pagina"),
+        html.Div(pag_vivienda, id="pag-vivienda", className="pagina", style={"display": "none"}),
+        html.Div(pag_resultado, id="pag-resultado", className="pagina", style={"display": "none"}),
+        html.Div(pag_modelo, id="pag-modelo", className="pagina", style={"display": "none"}),
+    ], fluid="xl"),
 ])
+
+
+# ---------- navegación del menú (las páginas se ocultan, no se borran: así no se pierde lo cargado) ----------
+@app.callback(Output("pagina", "data"),
+              Input("nav-ubicacion", "n_clicks"), Input("nav-vivienda", "n_clicks"), Input("nav-resultado", "n_clicks"),
+              Input("nav-modelo", "n_clicks"), Input("ir-vivienda", "n_clicks"), Input("btn-tasar", "n_clicks"),
+              prevent_initial_call=True)
+def navegar(*_):
+    d = ctx.triggered_id
+    return {"ir-vivienda": "vivienda", "btn-tasar": "resultado"}.get(d, d.replace("nav-", ""))
+
+
+@app.callback([Output(f"pag-{k}", "style") for k, _, _ in PAGINAS] + [Output(f"nav-{k}", "active") for k, _, _ in PAGINAS]
+              + [Output("menu", "is_open")], Input("pagina", "data"), Input("menu-toggle", "n_clicks"), State("menu", "is_open"))
+def mostrar_pagina(pagina, _, abierto):
+    estilos = [{"display": "block" if k == pagina else "none"} for k, _, _ in PAGINAS]
+    activos = [k == pagina for k, _, _ in PAGINAS]
+    menu = (not abierto) if ctx.triggered_id == "menu-toggle" else False
+    return estilos + activos + [menu]
+
+
+# Al cambiar de pestaña: volver arriba y, si es el mapa, que Leaflet recalcule su tamaño
+app.clientside_callback("function(p){ window.scrollTo(0, 0); if(p==='ubicacion'){ setTimeout(function(){ window.dispatchEvent(new Event('resize')); }, 150); } return window.dash_clientside.no_update; }",
+                        Output("resize", "data"), Input("pagina", "data"))
 
 
 @app.callback(Output("in-localidad", "options"), Output("in-localidad", "value", allow_duplicate=True),
@@ -496,6 +570,7 @@ def grafico_aportes(base, aportes, precio):
 
 @app.callback(Output("tab-precio", "children"), Output("tab-shap", "children"), Output("tab-entorno", "children"),
               Output("badge-loc", "children"), Output("badge-loc", "className"),
+              Output("franja-precio", "children"), Output("franja-rango", "children"), Output("franja-loc", "children"),
               Input("btn-tasar", "n_clicks"), Input("punto", "data"),
               State("in-tipo", "value"), State("in-sc", "value"), State("in-st", "value"), State("in-amb", "value"),
               State("in-dorm", "value"), State("in-banos", "value"), State("in-toil", "value"),
@@ -509,9 +584,9 @@ def tasar_vivienda(_, punto, tipo, sc, st, amb, dorm, banos, toil, coch, ant, an
         msg = html.Div([html.H4("Fuera del área del modelo", className="h5"),
                         html.P("El punto no cae en ninguna de las 51 localidades de los seis partidos estudiados. "
                                "Movelo dentro de la zona marcada en el mapa.", className="ayuda mb-0")])
-        return msg, vacio, vacio, "Fuera del área de estudio", "badge-loc fuera"
+        return msg, vacio, vacio, "Fuera del área de estudio", "badge-loc fuera", "—", "", "Punto fuera del área de estudio"
     if None in (sc, st, amb, dorm, banos, toil, coch):
-        return html.P("Completá las características de la vivienda.", className="ayuda"), vacio, vacio, f"{loc} · {par}", "badge-loc"
+        return html.P("Completá las características de la vivienda.", className="ayuda"), vacio, vacio, f"{loc} · {par}", "badge-loc", "—", "", f"{loc} · {par}"
 
     vivienda = {"property_type": tipo, "superficie_cubierta_m2": sc, "superficie_total_m2": st, "ambientes": amb,
                 "dormitorios": dorm, "banos": banos, "toilettes": toil, "cocheras": coch,
@@ -542,13 +617,13 @@ def tasar_vivienda(_, punto, tipo, sc, st, amb, dorm, banos, toil, coch, ant, an
         html.Div(f"Rango orientativo: {usd(lo)} – {usd(hi)}", className="ayuda"),
         barra,
         html.Div([html.Span(usd(PMIN)), html.Span(usd(PMAX))], className="d-flex justify-content-between small text-muted"),
-        dbc.Row([dbc.Col(html.Div([html.B(b), l], className="mini"), xs=12, sm=6, md=4) for b, l in minis], className="g-2 mt-2"),
+        dbc.Row([dbc.Col(html.Div([html.B(b), l], className="mini"), xs=12, sm=6) for b, l in minis], className="g-2 mt-2"),
         html.P(confianza, className="ayuda mt-3 mb-0"),
         *[html.Div(a, className="aviso") for a in avisos],
     ])
     tab_shap = html.Div([
         html.P(f"Parte del precio promedio del modelo ({usd(base)}) y cada barra muestra cuántos dólares suma (rojo) "
-               f"o resta (azul) cada característica para esta vivienda (valores SHAP).", className="ayuda"),
+               f"o resta (azul) cada característica de esta vivienda.", className="ayuda"),
         dcc.Graph(figure=grafico_aportes(base, aportes, precio), config={"displayModeBar": False, "responsive": True},
                   style={"width": "100%"}),
     ])
@@ -561,8 +636,10 @@ def tasar_vivienda(_, punto, tipo, sc, st, amb, dorm, banos, toil, coch, ant, an
         (int(X0["lineas_municipal_500m"] + X0["lineas_provincial_500m"] + X0["lineas_nacional_500m"]), "líneas de colectivo a 500 m"),
         (f"{num_es(X0['dist_salud_m'] / 1000, 1)} km", "al centro de salud más cercano"),
     ]
-    tab_entorno = dbc.Row([dbc.Col(html.Div([html.B(b), l], className="mini"), xs=6, md=4) for b, l in datos_entorno], className="g-2")
-    return tab_precio, tab_shap, tab_entorno, f"{loc} · {par}", "badge-loc"
+    tab_entorno = dbc.Row([dbc.Col(html.Div([html.B(b), l], className="mini"), xs=6) for b, l in datos_entorno], className="g-2")
+    lugar = f"{punto['direccion']} · {loc}" if punto.get("direccion") else f"{loc} · {par}"
+    return (tab_precio, tab_shap, tab_entorno, f"{loc} · {par}", "badge-loc",
+            usd(precio), f"Rango {usd(lo)} – {usd(hi)}", lugar)
 
 
 
